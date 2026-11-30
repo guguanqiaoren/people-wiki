@@ -424,7 +424,7 @@ let currentView = "";
 function viewHome() {
   currentView = "home";
   setHeader({
-    title: "人物wiki",
+    title: "事典",
     actions: `<a class="round-btn" href="#/search" aria-label="検索">${SEARCH_SVG}</a><a class="round-btn" href="#/settings" aria-label="設定">&#9881;</a>`,
   });
   $app.classList.add("has-fab");
