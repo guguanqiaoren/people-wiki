@@ -238,6 +238,7 @@ main.has-fab { padding-bottom: 96px; }
 .actions .btn { flex: 1; min-width: 120px; }
 
 /* ===== form ===== */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 form { display: grid; gap: 14px; }
 label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 div.field { font-size: 13px; color: var(--muted); font-weight: 600; }

@@ -58,13 +58,19 @@ function normBirthday(s) {
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
   return `${m[1] || "-"}-${pad2(mo)}-${pad2(d)}`;
 }
+// 名前まわり(姓・名)
+function joinName(a, b) { return [a, b].filter(Boolean).join(" "); }
+function nameKey(s) { return (s || "").toString().replace(/\s+/g, "").toLowerCase(); }
+function linkedNames(body) {
+  return [...(body || "").matchAll(/\[\[([^\[\]]+?)\]\]/g)].map((m) => m[1]);
+}
 function parseYmd(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+  const m = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(s || "");
   return m ? { y: m[1] === "-" ? 0 : +m[1], m: +m[2], d: +m[3] } : null;
 }
 function calcAge(birthday) {
   const b = parseYmd(birthday);
-    if (!b || !b.y) return null;
+  if (!b || !b.y) return null;
   const now = new Date();
   let age = now.getFullYear() - b.y;
   if (now.getMonth() + 1 < b.m || (now.getMonth() + 1 === b.m && now.getDate() < b.d)) age--;
@@ -81,12 +87,20 @@ function daysSince(ymd) {
 
 /* ===== データ ===== */
 function normPerson(raw) {
-  if (!raw || typeof raw.name !== "string" || !raw.name.trim()) return null;
+  if (!raw || typeof raw !== "object") return null;
   const str = (v) => (typeof v === "string" ? v : "");
+  let lastName = str(raw.lastName).trim(), firstName = str(raw.firstName).trim();
+  let lastKana = str(raw.lastKana).trim(), firstKana = str(raw.firstKana).trim();
+  if (!lastName && !firstName) { // 旧形式(名前が1つ)のデータは、全部を姓に入れる
+    lastName = str(raw.name).trim();
+    lastKana = str(raw.kana).trim();
+  }
+  if (!lastName && !firstName) return null;
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : uid(),
-    name: raw.name.trim(),
-    kana: str(raw.kana).trim(),
+    lastName, firstName, lastKana, firstKana,
+    name: joinName(lastName, firstName),
+    kana: joinName(lastKana, firstKana),
     photo: str(raw.photo),
     birthday: str(raw.birthday),
     tags: Array.isArray(raw.tags) ? [...new Set(raw.tags.map((t) => String(t).trim()).filter(Boolean))] : [],
@@ -156,8 +170,9 @@ let db = load();
 
 const byId = (id) => db.people.find((p) => p.id === id);
 function findByName(name) {
-  const n = norm(name);
-  return db.people.find((p) => norm(p.name) === n || (p.kana && norm(p.kana) === n));
+  const n = nameKey(name);
+  if (!n) return undefined;
+  return db.people.find((p) => nameKey(p.name) === n || (p.kana && nameKey(p.kana) === n));
 }
 function tagColor(name) {
   const t = db.tags[name];
@@ -409,7 +424,7 @@ function birthdayHtml() {
     .sort((a, b) => a.b.d - b.b.d);
   if (!items.length) return "";
   return `<div class="section-title">今月の誕生日</div><div class="bday">${items.map(({ p, b }) => {
-        const age = b.y ? `(${now.getFullYear() - b.y}歳)` : "";
+    const age = b.y ? `(${now.getFullYear() - b.y}歳)` : "";
     const today = b.d === now.getDate();
     return `<a href="#/p/${p.id}" class="${today ? "today" : ""}">${mo}/${b.d} ${esc(p.name)}${age}</a>`;
   }).join("")}</div>`;
@@ -439,7 +454,7 @@ let currentView = "";
 function viewHome() {
   currentView = "home";
   setHeader({
-    title: "事典",
+    title: "本棚",
     actions: `<a class="round-btn" href="#/search" aria-label="検索">${SEARCH_SVG}</a><a class="round-btn plain" href="#/settings" aria-label="設定">${GEAR_SVG}</a>`,
   });
   $app.classList.add("has-fab");
@@ -498,7 +513,7 @@ function renderSearch() {
   const q = norm(searchQuery);
   const people = db.people.filter((p) => {
     if (!q) return true;
-    const hay = [p.name, p.kana, p.body, p.tags.join(" "),
+    const hay = [p.name, p.lastName + p.firstName, p.kana, p.lastKana + p.firstKana, p.body, p.tags.join(" "),
       p.fields.map((f) => f.k + " " + f.v).join(" "),
       p.logs.map((l) => l.text).join(" ")].map(norm).join(" ");
     return hay.includes(q);
@@ -530,8 +545,7 @@ function viewPerson(id) {
   }
   p.fields.forEach((f) => { if (f.k || f.v) rows.push([f.k, f.v]); });
 
-  const needle = `[[${p.name.toLowerCase()}]]`;
-  const backlinks = db.people.filter((o) => o.id !== p.id && (o.body || "").toLowerCase().includes(needle));
+  const backlinks = db.people.filter((o) => o.id !== p.id && linkedNames(o.body).some((n) => findByName(n) === p));
   const logs = p.logs.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 
   $app.innerHTML = `
@@ -599,7 +613,8 @@ function viewForm(id, presetName) {
   currentView = "form";
   const editing = id ? byId(id) : null;
   if (id && !editing) { location.replace("#/"); return; }
-  const p = editing || { name: presetName || "", kana: "", photo: "", birthday: "", tags: [], fields: [], body: "" };
+  const pre = (presetName || "").trim().split(/\s+/);
+  const p = editing || { lastName: pre[0] || "", firstName: pre.slice(1).join(" "), lastKana: "", firstKana: "", photo: "", birthday: "", tags: [], fields: [], body: "" };
   setHeader({ title: editing ? "編集" : "人物を追加", back: true });
 
   let photo = p.photo || "";
@@ -616,10 +631,16 @@ function viewForm(id, presetName) {
           <button type="button" class="btn sub small" id="photoDel" hidden>外す</button>
         </div>
       </div>
-      <label class="field">名前 *
-        <input id="f_name" type="text" required value="${esc(p.name)}"></label>
-      <label class="field">読み <span class="hint">ひらがなで入れると50音順に正しく並びます</span>
-        <input id="f_kana" type="text" value="${esc(p.kana)}"></label>
+      <div class="field">名前 *</div>
+      <div class="two">
+        <input id="f_last" type="text" aria-label="姓" placeholder="姓" value="${esc(p.lastName)}">
+        <input id="f_first" type="text" aria-label="名" placeholder="名" value="${esc(p.firstName)}">
+      </div>
+      <div class="field">読み <span class="hint">ひらがなで入れると50音順に正しく並びます</span></div>
+      <div class="two">
+        <input id="f_lastKana" type="text" aria-label="姓のよみ" placeholder="姓のよみ" value="${esc(p.lastKana)}">
+        <input id="f_firstKana" type="text" aria-label="名のよみ" placeholder="名のよみ" value="${esc(p.firstKana)}">
+      </div>
       <label class="field">誕生日
         <input id="f_birthday" type="text" placeholder="1990-05-12 または 5-12" value="${esc(p.birthday.replace(/^--/, ""))}"></label>
       <div class="field">タグ <span class="hint">タップで付け外し。新しいタグは下から追加</span></div>
@@ -643,11 +664,13 @@ function viewForm(id, presetName) {
   // 写真
   const $avatarBox = document.getElementById("avatarBox");
   const drawAvatar = () => {
-    $avatarBox.innerHTML = avatar({ photo, name: document.getElementById("f_name").value });
+    const nm = document.getElementById("f_last").value || document.getElementById("f_first").value;
+    $avatarBox.innerHTML = avatar({ photo, name: nm });
     document.getElementById("photoDel").hidden = !photo;
   };
   drawAvatar();
-  document.getElementById("f_name").addEventListener("input", drawAvatar);
+  document.getElementById("f_last").addEventListener("input", drawAvatar);
+  document.getElementById("f_first").addEventListener("input", drawAvatar);
   document.getElementById("photoBtn").onclick = () => document.getElementById("photoInput").click();
   document.getElementById("photoInput").onchange = async (e) => {
     const file = e.target.files[0];
@@ -706,9 +729,13 @@ function viewForm(id, presetName) {
   // 保存
   document.getElementById("form").onsubmit = (e) => {
     e.preventDefault();
-    const name = document.getElementById("f_name").value.trim();
-    if (!name) return;
-        const bd = normBirthday(document.getElementById("f_birthday").value);
+    const lastName = document.getElementById("f_last").value.trim();
+    const firstName = document.getElementById("f_first").value.trim();
+    const lastKana = document.getElementById("f_lastKana").value.trim();
+    const firstKana = document.getElementById("f_firstKana").value.trim();
+    const name = joinName(lastName, firstName);
+    if (!name) { toast("姓か名を入力してください"); return; }
+    const bd = normBirthday(document.getElementById("f_birthday").value);
     if (bd === null) { toast("誕生日の形式が正しくありません(例: 1990-05-12 / 5-12)"); return; }
     const dup = findByName(name);
     if (dup && (!editing || dup.id !== editing.id)) {
@@ -717,8 +744,9 @@ function viewForm(id, presetName) {
     // 入力欄に書きかけのタグも拾う
     document.getElementById("tagInput").value.split(/[,、\s]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => selTags.add(t));
     const data = {
+      lastName, firstName, lastKana, firstKana,
       name,
-      kana: document.getElementById("f_kana").value.trim(),
+      kana: joinName(lastKana, firstKana),
       photo,
       birthday: bd,
       tags: [...selTags],
