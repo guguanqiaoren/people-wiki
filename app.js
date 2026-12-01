@@ -48,15 +48,23 @@ function fmtYmd(s) {
   if (b && !b.y) return `${b.m}月${b.d}日`;
   return (s || "").replace(/-/g, "/");
 }
-// 入力を保存用の形に直す。年なしは "--05-12"。形式が違うときは null
-function normBirthday(s) {
-  s = (s || "").trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
-  if (!s) return "";
-  const m = /^(?:(\d{4})[-\/年.]\s*)?(\d{1,2})[-\/月.]\s*(\d{1,2})日?$/.exec(s);
-  if (!m) return null;
-  const mo = +m[2], d = +m[3];
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  return `${m[1] || "-"}-${pad2(mo)}-${pad2(d)}`;
+// 誕生日の選択欄(年・月・日)用
+function optionsHtml(items, selected, suffix, placeholder) {
+  return `<option value="">${placeholder}</option>` + items.map((v) =>
+    `<option value="${v}"${String(v) === String(selected) ? " selected" : ""}>${v}${suffix}</option>`).join("");
+}
+function range(from, to) {
+  const out = [];
+  if (from <= to) for (let i = from; i <= to; i++) out.push(i);
+  else for (let i = from; i >= to; i--) out.push(i);
+  return out;
+}
+// 存在する日付か確認する。年なし("--MM-DD")は、うるう年として2/29も許可
+function validBirthday(s) {
+  const b = parseYmd(s);
+  if (!b) return false;
+  const dt = new Date(b.y || 2000, b.m - 1, b.d);
+  return dt.getMonth() === b.m - 1 && dt.getDate() === b.d;
 }
 // 名前まわり(姓・名)
 function joinName(a, b) { return [a, b].filter(Boolean).join(" "); }
@@ -613,9 +621,11 @@ function viewForm(id, presetName) {
   currentView = "form";
   const editing = id ? byId(id) : null;
   if (id && !editing) { location.replace("#/"); return; }
+  const thisYear = new Date().getFullYear();
   const pre = (presetName || "").trim().split(/\s+/);
   const p = editing || { lastName: pre[0] || "", firstName: pre.slice(1).join(" "), lastKana: "", firstKana: "", photo: "", birthday: "", tags: [], fields: [], body: "" };
   setHeader({ title: editing ? "編集" : "人物を追加", back: true });
+  const bp = parseYmd(p.birthday) || { y: 0, m: 0, d: 0 };
 
   let photo = p.photo || "";
   const fields = (p.fields || []).map((f) => ({ ...f }));
@@ -641,8 +651,12 @@ function viewForm(id, presetName) {
         <input id="f_lastKana" type="text" aria-label="姓のよみ" placeholder="姓のよみ" value="${esc(p.lastKana)}">
         <input id="f_firstKana" type="text" aria-label="名のよみ" placeholder="名のよみ" value="${esc(p.firstKana)}">
       </div>
-      <label class="field">誕生日
-        <input id="f_birthday" type="text" placeholder="1990-05-12 または 5-12" value="${esc(p.birthday.replace(/^--/, ""))}"></label>
+      <div class="field">誕生日</div>
+      <div class="three">
+        <select id="f_by" aria-label="年">${optionsHtml(range(Math.max(thisYear, bp.y || 0), Math.min(1900, bp.y || 1900)), bp.y || "", "年", "年")}</select>
+        <select id="f_bm" aria-label="月">${optionsHtml(range(1, 12), bp.m || "", "月", "月")}</select>
+        <select id="f_bd" aria-label="日">${optionsHtml(range(1, 31), bp.d || "", "日", "日")}</select>
+      </div>
       <div class="field">タグ <span class="hint">タップで付け外し。新しいタグは下から追加</span></div>
       <div id="tagBox" class="chips"></div>
       <div class="tag-add">
@@ -735,8 +749,15 @@ function viewForm(id, presetName) {
     const firstKana = document.getElementById("f_firstKana").value.trim();
     const name = joinName(lastName, firstName);
     if (!name) { toast("姓か名を入力してください"); return; }
-    const bd = normBirthday(document.getElementById("f_birthday").value);
-    if (bd === null) { toast("誕生日の形式が正しくありません(例: 1990-05-12 / 5-12)"); return; }
+    const by = document.getElementById("f_by").value;
+    const bm = document.getElementById("f_bm").value;
+    const bdy = document.getElementById("f_bd").value;
+    let bd = "";
+    if (by || bm || bdy) {
+      if (!bm || !bdy) { toast("誕生日は、月と日を選んでください"); return; }
+      bd = `${by || "-"}-${pad2(bm)}-${pad2(bdy)}`;
+      if (!validBirthday(bd)) { toast("存在しない日付です"); return; }
+    }
     const dup = findByName(name);
     if (dup && (!editing || dup.id !== editing.id)) {
       if (!confirm(`「${name}」は既に登録されています。同名で登録しますか?`)) return;

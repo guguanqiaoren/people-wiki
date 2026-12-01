@@ -239,10 +239,12 @@ main.has-fab { padding-bottom: 96px; }
 
 /* ===== form ===== */
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.three { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; }
+.three select { min-width: 0; }
 form { display: grid; gap: 14px; }
 label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 div.field { font-size: 13px; color: var(--muted); font-weight: 600; }
-input[type=text], input[type=date], textarea {
+input[type=text], input[type=date], select, textarea {
   width: 100%; padding: 12px; font-size: 16px; font-family: inherit;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--card); color: var(--text);
