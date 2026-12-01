@@ -12,6 +12,7 @@ const ALL_COLOR = "#1e293b";
 const NONE_COLOR = "#64748b";
 
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+const GEAR_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
 /* ===== ユーティリティ ===== */
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -42,14 +43,28 @@ function fmtDate(ts) {
   const d = new Date(ts);
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
-function fmtYmd(s) { return (s || "").replace(/-/g, "/"); }
+function fmtYmd(s) {
+  const b = parseYmd(s);
+  if (b && !b.y) return `${b.m}月${b.d}日`;
+  return (s || "").replace(/-/g, "/");
+}
+// 入力を保存用の形に直す。年なしは "--05-12"。形式が違うときは null
+function normBirthday(s) {
+  s = (s || "").trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!s) return "";
+  const m = /^(?:(\d{4})[-\/年.]\s*)?(\d{1,2})[-\/月.]\s*(\d{1,2})日?$/.exec(s);
+  if (!m) return null;
+  const mo = +m[2], d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return `${m[1] || "-"}-${pad2(mo)}-${pad2(d)}`;
+}
 function parseYmd(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
-  return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+  return m ? { y: m[1] === "-" ? 0 : +m[1], m: +m[2], d: +m[3] } : null;
 }
 function calcAge(birthday) {
   const b = parseYmd(birthday);
-  if (!b) return null;
+    if (!b || !b.y) return null;
   const now = new Date();
   let age = now.getFullYear() - b.y;
   if (now.getMonth() + 1 < b.m || (now.getMonth() + 1 === b.m && now.getDate() < b.d)) age--;
@@ -394,9 +409,9 @@ function birthdayHtml() {
     .sort((a, b) => a.b.d - b.b.d);
   if (!items.length) return "";
   return `<div class="section-title">今月の誕生日</div><div class="bday">${items.map(({ p, b }) => {
-    const age = now.getFullYear() - b.y;
+        const age = b.y ? `(${now.getFullYear() - b.y}歳)` : "";
     const today = b.d === now.getDate();
-    return `<a href="#/p/${p.id}" class="${today ? "today" : ""}">${mo}/${b.d} ${esc(p.name)}(${age}歳)</a>`;
+    return `<a href="#/p/${p.id}" class="${today ? "today" : ""}">${mo}/${b.d} ${esc(p.name)}${age}</a>`;
   }).join("")}</div>`;
 }
 
@@ -425,7 +440,7 @@ function viewHome() {
   currentView = "home";
   setHeader({
     title: "事典",
-    actions: `<a class="round-btn" href="#/search" aria-label="検索">${SEARCH_SVG}</a><a class="round-btn" href="#/settings" aria-label="設定">&#9881;</a>`,
+    actions: `<a class="round-btn" href="#/search" aria-label="検索">${SEARCH_SVG}</a><a class="round-btn plain" href="#/settings" aria-label="設定">${GEAR_SVG}</a>`,
   });
   $app.classList.add("has-fab");
   const view = db.settings.view;
@@ -606,7 +621,7 @@ function viewForm(id, presetName) {
       <label class="field">読み <span class="hint">ひらがなで入れると50音順に正しく並びます</span>
         <input id="f_kana" type="text" value="${esc(p.kana)}"></label>
       <label class="field">誕生日
-        <input id="f_birthday" type="date" value="${esc(p.birthday)}"></label>
+        <input id="f_birthday" type="text" placeholder="1990-05-12 または 5-12" value="${esc(p.birthday.replace(/^--/, ""))}"></label>
       <div class="field">タグ <span class="hint">タップで付け外し。新しいタグは下から追加</span></div>
       <div id="tagBox" class="chips"></div>
       <div class="tag-add">
@@ -693,6 +708,8 @@ function viewForm(id, presetName) {
     e.preventDefault();
     const name = document.getElementById("f_name").value.trim();
     if (!name) return;
+        const bd = normBirthday(document.getElementById("f_birthday").value);
+    if (bd === null) { toast("誕生日の形式が正しくありません(例: 1990-05-12 / 5-12)"); return; }
     const dup = findByName(name);
     if (dup && (!editing || dup.id !== editing.id)) {
       if (!confirm(`「${name}」は既に登録されています。同名で登録しますか?`)) return;
@@ -703,7 +720,7 @@ function viewForm(id, presetName) {
       name,
       kana: document.getElementById("f_kana").value.trim(),
       photo,
-      birthday: document.getElementById("f_birthday").value,
+      birthday: bd,
       tags: [...selTags],
       fields: fields.filter((f) => f.k.trim() || f.v.trim()),
       body: document.getElementById("f_body").value,
