@@ -254,8 +254,18 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .photo-row { display: flex; align-items: center; gap: 12px; }
 .photo-row .avatar { width: 72px; height: 72px; font-size: 28px; }
 .photo-row .btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.kv-row { display: grid; grid-template-columns: 1fr 1.4fr 40px; gap: 6px; }
-.kv-row button { border: 0; background: transparent; color: var(--danger); font-size: 22px; }
+.kv-row {
+  display: grid; grid-template-columns: 1fr 1.4fr; gap: 6px; padding: 8px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.kv-row input { min-width: 0; }
+.kv-ctl { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+.kv-ctl button {
+  min-width: 48px; height: 38px; padding: 0 10px; font-size: 18px; font-family: inherit;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--accent);
+}
+.kv-ctl button:disabled { opacity: .3; }
+.kv-ctl button.del { color: var(--danger); }
 .tag-add { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
 
 /* ===== settings / tags ===== */

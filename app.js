@@ -111,6 +111,7 @@ function normPerson(raw) {
     kana: joinName(lastKana, firstKana),
     photo: str(raw.photo),
     birthday: str(raw.birthday),
+    affiliation: str(raw.affiliation).trim(),
     tags: Array.isArray(raw.tags) ? [...new Set(raw.tags.map((t) => String(t).trim()).filter(Boolean))] : [],
     fields: Array.isArray(raw.fields)
       ? raw.fields.map((f) => ({ k: String((f && f.k) || ""), v: String((f && f.v) || "") })) : [],
@@ -521,7 +522,7 @@ function renderSearch() {
   const q = norm(searchQuery);
   const people = db.people.filter((p) => {
     if (!q) return true;
-    const hay = [p.name, p.lastName + p.firstName, p.kana, p.lastKana + p.firstKana, p.body, p.tags.join(" "),
+    const hay = [p.name, p.lastName + p.firstName, p.kana, p.lastKana + p.firstKana, p.affiliation, p.body, p.tags.join(" "),
       p.fields.map((f) => f.k + " " + f.v).join(" "),
       p.logs.map((l) => l.text).join(" ")].map(norm).join(" ");
     return hay.includes(q);
@@ -546,6 +547,7 @@ function viewPerson(id) {
   const age = calcAge(p.birthday);
   const rows = [];
   if (p.birthday) rows.push(["誕生日", fmtYmd(p.birthday) + (age != null ? `(${age}歳)` : "")]);
+  if (p.affiliation) rows.push(["所属", p.affiliation]);
   const lm = lastMet(p);
   if (lm) {
     const ds = daysSince(lm);
@@ -623,7 +625,7 @@ function viewForm(id, presetName) {
   if (id && !editing) { location.replace("#/"); return; }
   const thisYear = new Date().getFullYear();
   const pre = (presetName || "").trim().split(/\s+/);
-  const p = editing || { lastName: pre[0] || "", firstName: pre.slice(1).join(" "), lastKana: "", firstKana: "", photo: "", birthday: "", tags: [], fields: [], body: "" };
+  const p = editing || { lastName: pre[0] || "", firstName: pre.slice(1).join(" "), lastKana: "", firstKana: "", photo: "", birthday: "", affiliation: "", tags: [], fields: [], body: "" };
   setHeader({ title: editing ? "編集" : "人物を追加", back: true });
   const bp = parseYmd(p.birthday) || { y: 0, m: 0, d: 0 };
 
@@ -657,6 +659,8 @@ function viewForm(id, presetName) {
         <select id="f_bm" aria-label="月">${optionsHtml(range(1, 12), bp.m || "", "月", "月")}</select>
         <select id="f_bd" aria-label="日">${optionsHtml(range(1, 31), bp.d || "", "日", "日")}</select>
       </div>
+      <label class="field">所属
+        <input id="f_aff" type="text" placeholder="会社・学校など" value="${esc(p.affiliation || "")}"></label>
       <div class="field">タグ <span class="hint">タップで付け外し。新しいタグは下から追加</span></div>
       <div id="tagBox" class="chips"></div>
       <div class="tag-add">
@@ -728,10 +732,26 @@ function viewForm(id, presetName) {
       <div class="kv-row">
         <input type="text" placeholder="項目" data-i="${i}" data-k="k" value="${esc(f.k)}">
         <input type="text" placeholder="内容" data-i="${i}" data-k="v" value="${esc(f.v)}">
-        <button type="button" data-del="${i}" aria-label="削除">&times;</button>
+        <div class="kv-ctl">
+          <button type="button" data-up="${i}" aria-label="上へ" ${i === 0 ? "disabled" : ""}>&uarr;</button>
+          <button type="button" data-down="${i}" aria-label="下へ" ${i === fields.length - 1 ? "disabled" : ""}>&darr;</button>
+          <button type="button" class="del" data-del="${i}" aria-label="削除">&times;</button>
+        </div>
       </div>`).join("");
     $kv.querySelectorAll("input").forEach((inp) => {
       inp.oninput = () => { fields[+inp.dataset.i][inp.dataset.k] = inp.value; };
+    });
+    $kv.querySelectorAll("button[data-up]").forEach((b) => {
+      b.onclick = () => {
+        const i = +b.dataset.up;
+        if (i > 0) { [fields[i - 1], fields[i]] = [fields[i], fields[i - 1]]; drawKv(); }
+      };
+    });
+    $kv.querySelectorAll("button[data-down]").forEach((b) => {
+      b.onclick = () => {
+        const i = +b.dataset.down;
+        if (i < fields.length - 1) { [fields[i + 1], fields[i]] = [fields[i], fields[i + 1]]; drawKv(); }
+      };
     });
     $kv.querySelectorAll("button[data-del]").forEach((b) => {
       b.onclick = () => { fields.splice(+b.dataset.del, 1); drawKv(); };
@@ -770,6 +790,7 @@ function viewForm(id, presetName) {
       kana: joinName(lastKana, firstKana),
       photo,
       birthday: bd,
+      affiliation: document.getElementById("f_aff").value.trim(),
       tags: [...selTags],
       fields: fields.filter((f) => f.k.trim() || f.v.trim()),
       body: document.getElementById("f_body").value,
