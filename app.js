@@ -46,6 +46,7 @@ function fmtDate(ts) {
 function fmtYmd(s) {
   const b = parseYmd(s);
   if (b && !b.y) return `${b.m}月${b.d}日`;
+  if (b && b.y && !b.m) return `${b.y}年`; // 年だけ
   return (s || "").replace(/-/g, "/");
 }
 // 誕生日の選択欄(年・月・日)用
@@ -63,6 +64,7 @@ function range(from, to) {
 function validBirthday(s) {
   const b = parseYmd(s);
   if (!b) return false;
+  if (b.y && !b.m && !b.d) return true; // 年だけ("1990-00-00")
   const dt = new Date(b.y || 2000, b.m - 1, b.d);
   return dt.getMonth() === b.m - 1 && dt.getDate() === b.d;
 }
@@ -78,11 +80,21 @@ function parseYmd(s) {
 }
 function calcAge(birthday) {
   const b = parseYmd(birthday);
-  if (!b || !b.y) return null;
+  if (!b || !b.y || !b.m) return null;
   const now = new Date();
   let age = now.getFullYear() - b.y;
   if (now.getMonth() + 1 < b.m || (now.getMonth() + 1 === b.m && now.getDate() < b.d)) age--;
   return age >= 0 && age < 150 ? age : null;
+}
+// 年齢の表示。年だけのときは、誕生日が分からないので「約」を付ける
+function ageLabel(birthday) {
+  const b = parseYmd(birthday);
+  if (b && b.y && !b.m) {
+    const a = new Date().getFullYear() - b.y;
+    return a >= 0 && a < 150 ? `(約${a}歳)` : "";
+  }
+  const a = calcAge(birthday);
+  return a != null ? `(${a}歳)` : "";
 }
 function daysSince(ymd) {
   const b = parseYmd(ymd);
@@ -544,9 +556,8 @@ function viewPerson(id) {
   if (!p) { location.replace("#/"); return; }
   setHeader({ title: p.name, back: true });
 
-  const age = calcAge(p.birthday);
   const rows = [];
-  if (p.birthday) rows.push(["誕生日", fmtYmd(p.birthday) + (age != null ? `(${age}歳)` : "")]);
+  if (p.birthday) rows.push(["誕生日", fmtYmd(p.birthday) + ageLabel(p.birthday)]);
   if (p.affiliation) rows.push(["所属", p.affiliation]);
   const lm = lastMet(p);
   if (lm) {
@@ -727,20 +738,29 @@ function viewForm(id, presetName) {
 
   // 情報ボックスの項目
   const $kv = document.getElementById("kvList");
+  // 内容の欄は、改行すると高さが伸びる
+  const growTextarea = (ta) => {
+    ta.style.height = "auto";
+    ta.style.height = (ta.scrollHeight + 2) + "px";
+  };
   const drawKv = () => {
     $kv.innerHTML = fields.map((f, i) => `
       <div class="kv-row">
         <input type="text" placeholder="項目" data-i="${i}" data-k="k" value="${esc(f.k)}">
-        <input type="text" placeholder="内容" data-i="${i}" data-k="v" value="${esc(f.v)}">
+        <textarea rows="1" placeholder="内容" data-i="${i}" data-k="v">${esc(f.v)}</textarea>
         <div class="kv-ctl">
           <button type="button" data-up="${i}" aria-label="上へ" ${i === 0 ? "disabled" : ""}>&uarr;</button>
           <button type="button" data-down="${i}" aria-label="下へ" ${i === fields.length - 1 ? "disabled" : ""}>&darr;</button>
           <button type="button" class="del" data-del="${i}" aria-label="削除">&times;</button>
         </div>
       </div>`).join("");
-    $kv.querySelectorAll("input").forEach((inp) => {
-      inp.oninput = () => { fields[+inp.dataset.i][inp.dataset.k] = inp.value; };
+    $kv.querySelectorAll("input, textarea").forEach((inp) => {
+      inp.oninput = () => {
+        fields[+inp.dataset.i][inp.dataset.k] = inp.value;
+        if (inp.tagName === "TEXTAREA") growTextarea(inp);
+      };
     });
+    $kv.querySelectorAll("textarea").forEach(growTextarea);
     $kv.querySelectorAll("button[data-up]").forEach((b) => {
       b.onclick = () => {
         const i = +b.dataset.up;
@@ -774,9 +794,13 @@ function viewForm(id, presetName) {
     const bdy = document.getElementById("f_bd").value;
     let bd = "";
     if (by || bm || bdy) {
-      if (!bm || !bdy) { toast("誕生日は、月と日を選んでください"); return; }
-      bd = `${by || "-"}-${pad2(bm)}-${pad2(bdy)}`;
-      if (!validBirthday(bd)) { toast("存在しない日付です"); return; }
+      if (!bm && !bdy) {
+        bd = `${by}-00-00`; // 年だけ
+      } else {
+        if (!bm || !bdy) { toast("月と日は、両方選んでください"); return; }
+        bd = `${by || "-"}-${pad2(bm)}-${pad2(bdy)}`;
+        if (!validBirthday(bd)) { toast("存在しない日付です"); return; }
+      }
     }
     const dup = findByName(name);
     if (dup && (!editing || dup.id !== editing.id)) {
